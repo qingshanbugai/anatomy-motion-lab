@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>人体骨骼与肌肉运动实验室 · 摄像头姿态 & 手势交互</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/",
+        "@mediapipe/tasks-vision": "./vendor/mediapipe/vision_bundle.mjs"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🦴</div>
+        <div>
+          <h1>人体骨骼与肌肉运动实验室</h1>
+          <p class="brand-sub">实时姿态捕捉 · 生物力学解算 · 隔空手势操控</p>
+        </div>
+      </div>
+
+      <div class="layer-tabs" id="layerTabs" role="tablist" aria-label="解剖显示图层"></div>
+
+      <div class="topbar-actions">
+        <button id="btnCamera" class="btn btn-primary" type="button">
+          <span class="dot"></span>
+          <span id="btnCameraText">开启摄像头</span>
+        </button>
+        <button id="btnClinic" class="btn btn-ghost" type="button" title="解剖急诊室找茬游戏">
+          🩺 急诊室
+        </button>
+        <button id="btnChallenge" class="btn btn-ghost" type="button" title="科学馆体感挑战赛">
+          🎯 挑战赛
+        </button>
+        <button id="btnFreeze" class="btn btn-ghost" type="button" title="定格或继续动作（支持比耶手势）">
+          ⏸ 定格
+        </button>
+        <button id="btnVoice" class="btn btn-ghost" type="button" title="开启中文语音解说发力规律">
+          🔇 语音
+        </button>
+        <button id="btnResetView" class="btn btn-ghost" type="button" title="重置3D视角（支持握拳手势）">
+          ↺ 正面
+        </button>
+      </div>
+    </header>
+
+    <!-- 主工作区 -->
+    <main class="workspace">
+      <!-- 3D 解剖舞台 -->
+      <section class="stage-wrap">
+        <div id="threeContainer" class="three-stage"></div>
+
+        <!-- 左上角色谱图例与状态 -->
+        <div class="stage-hud-top-left">
+          <div class="status-pill" id="modeBadge">
+            <span class="status-indicator demo"></span>
+            <span id="modeBadgeText">演示模式 · 可一键切换摄像头</span>
+          </div>
+          <div class="legend-card">
+            <span class="legend-item"><i class="swatch concentric"></i>向心发力（缩短隆起）</span>
+            <span class="legend-item"><i class="swatch eccentric"></i>离心控制（拉长制动）</span>
+            <span class="legend-item"><i class="swatch isometric"></i>等长稳定（核心锁紧）</span>
+          </div>
+          <div class="tip-mini">💡 鼠标拖拽可 360° 观察背面肌群 · 点击任意骨骼或肌肉查看解剖百科</div>
+          <!-- 科学馆沙盒工具栏：星球重力 + 爆炸拆解 + 心跳声 -->
+          <div class="sandbox-bar" id="sandboxBar">
+            <div class="gravity-pills" id="gravityPills" role="group" aria-label="星球重力选择">
+              <button type="button" class="grav-pill active" data-g="1.0" title="地球标准重力 1G">🌍 1G</button>
+              <button type="button" class="grav-pill" data-g="0.16" title="月球低重力 0.16G">🌙 月球</button>
+              <button type="button" class="grav-pill" data-g="0.38" title="火星重力 0.38G">🔴 火星</button>
+              <button type="button" class="grav-pill" data-g="2.0" title="2倍超重环境 2G">🪐 2G</button>
+            </div>
+            <label class="explode-ctrl" title="将人体骨骼与器官爆炸拆解观察">
+              <span>💥 拆解</span>
+              <input id="explodeRange" type="range" min="0" max="1" step="0.02" value="0" />
+            </label>
+            <button id="btnHeartbeat" type="button" class="grav-pill" title="随心率节奏播放真实心跳声">💓 心跳</button>
+            <button id="btnSnap" type="button" class="grav-pill" title="导出高清 3D 解剖图用于教学/分享">📸 截屏</button>
+            <button id="btnFullscreen" type="button" class="grav-pill" title="切换展台全屏大屏模式">⛶ 大屏</button>
+            <button id="btnGuide" type="button" class="grav-pill" title="查看玩法与功能导览">❓ 指南</button>
+          </div>
+        </div>
+
+        <!-- 手势触发反馈提示条 -->
+        <div id="gestureToast" class="gesture-toast hidden" role="status" aria-live="polite"></div>
+
+        <!-- 科学馆互动实验浮窗（空翻物理对比 / 哑铃杠杆 / 体感挑战） -->
+        <div id="labCard" class="lab-card hidden">
+          <!-- 前/后空翻物理对比 -->
+          <div id="labFlip" class="lab-section hidden">
+            <div class="lab-head">🔬 角动量守恒实验</div>
+            <div class="lab-toggle-row">
+              <button id="btnTuckOn" type="button" class="lab-pill active">✅ 抱膝团身</button>
+              <button id="btnTuckOff" type="button" class="lab-pill">❌ 直体不抱膝</button>
+            </div>
+            <div class="lab-metrics">
+              <span>转动惯量 <strong id="valInertia">0.34 I₀</strong></span>
+              <span>角速度 <strong id="valOmega">426 °/s</strong></span>
+            </div>
+            <div id="flipHint" class="lab-note">团身拉近质量半径，角速度飙升 3 倍完成 360°！</div>
+          </div>
+
+          <!-- 二头弯举哑铃杠杆实验 -->
+          <div id="labLever" class="lab-section hidden">
+            <div class="lab-head">⚖️ 费力杠杆拉力实验（力臂比 1:7）</div>
+            <div class="lab-slider-row">
+              <label for="dumbbellRange">手举哑铃：<strong id="valDumbbell">5 kg</strong></label>
+              <input id="dumbbellRange" type="range" min="1" max="20" step="1" value="5" />
+            </div>
+            <div class="lab-note">肱二头肌实际拉力：<strong id="valBicepForce" style="color:#fda4af;">35 kg</strong>（牺牲力量换高速挥臂）</div>
+          </div>
+
+          <!-- 解剖急诊室找茬小游戏 -->
+          <div id="labClinic" class="lab-section hidden">
+            <div class="lab-head-row">
+              <div class="lab-head" id="clinicTitle" style="margin-bottom:0;">🩺 病例 1</div>
+              <button id="btnCloseClinic" type="button" class="lab-close-btn" title="退出急诊室">×</button>
+            </div>
+            <div class="lab-metrics" style="margin:5px 0;">
+              <span>诊断积分 <strong id="clinicScore">0</strong></span>
+              <span id="clinicBadge" style="color:#7dd3fc;">点击3D部位作答</span>
+            </div>
+            <p class="lab-note" id="clinicDesc"></p>
+            <div class="lab-note" id="clinicHint" style="color:#94a3b8;margin-top:4px;"></div>
+            <div id="clinicResultBox" class="challenge-success hidden" style="margin-top:6px;"></div>
+            <div class="lab-metrics" style="margin-top:7px;">
+              <span style="font-size:11px;color:#94a3b8;">可旋转/拆解/切图层查找</span>
+              <button id="btnNextClinic" type="button" class="lab-mini-btn">下一病例 ↻</button>
+            </div>
+          </div>
+
+          <!-- 体感挑战赛 -->
+          <div id="labChallenge" class="lab-section hidden">
+            <div class="lab-head-row">
+              <div class="lab-head" id="challengeTitle" style="margin-bottom:0;">🎯 挑战 1</div>
+              <button id="btnCloseChallenge" type="button" class="lab-close-btn" title="退出挑战赛">×</button>
+            </div>
+            <p class="lab-note" id="challengeDesc"></p>
+            <div class="bar-track" style="margin:7px 0;">
+              <div id="challengeBar" class="bar-fill" style="width:0%;background:#22c55e;"></div>
+            </div>
+            <div id="challengeSuccessBox" class="challenge-success hidden"></div>
+            <div class="lab-metrics">
+              <span id="challengeTarget">目标</span>
+              <button id="btnNextChallenge" type="button" class="lab-mini-btn">换一题 ↻</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 摄像头 AR 悬浮窗 -->
+        <div id="cameraPip" class="camera-pip hidden">
+          <div class="pip-header">
+            <span id="pipStatus">摄像头追踪中</span>
+            <button id="btnPipSize" class="pip-btn" type="button" title="切换窗口大小">⤢</button>
+          </div>
+          <div class="pip-body">
+            <video id="webcamVideo" playsinline muted class="hidden-video"></video>
+            <canvas id="overlayCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- 底部浮动控制条：演示动作 / 手势指南 -->
+        <div class="stage-bottom-bar">
+          <div id="demoControls" class="demo-bar">
+            <span class="bar-label">动作演示</span>
+            <div id="presetList" class="preset-list"></div>
+            <button id="btnSpeed" class="speed-btn" type="button" title="切换慢动作观察">1.0x</button>
+          </div>
+
+          <div id="gestureBar" class="gesture-bar hidden">
+            <span class="bar-label">手势响应</span>
+            <div class="gesture-chips">
+              <span class="g-chip">✋ 保持张掌：换图层</span>
+              <span class="g-chip">✌️ 保持比耶：定格姿势</span>
+              <span class="g-chip">🤏 捏合移动：旋转模型</span>
+              <span class="g-chip">✊ 保持握拳：重置视角</span>
+              <span class="g-chip">👍 竖大拇指：语音解说</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右侧生物力学与解剖百科面板 -->
+      <aside class="inspector">
+        <!-- 1. 当前运动规律解析 -->
+        <section class="panel-card pattern-card">
+          <div class="panel-head">
+            <span class="eyebrow">实时运动规律解析</span>
+            <span id="phaseBadge" class="phase-badge hold">平衡态</span>
+          </div>
+          <h2 id="patternTitle" class="pattern-title">加载中...</h2>
+          <div id="leverTag" class="lever-tag">生物力学杠杆</div>
+          <p id="phaseTip" class="phase-tip"></p>
+          <p id="patternExplanation" class="pattern-desc"></p>
+          <div class="comp-box">
+            <strong>动作要点 / 代偿提示：</strong>
+            <span id="compTip"></span>
+          </div>
+        </section>
+
+        <!-- 2. 活跃肌群实时监控 -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="eyebrow">肌肉发力实时监测</span>
+            <span class="sub-hint">点击查看起止点</span>
+          </div>
+          <div id="muscleList" class="muscle-list"></div>
+        </section>
+
+        <!-- 3. 关键关节角度仪表 -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="eyebrow">实时关节角度（3D 向量解算）</span>
+          </div>
+          <div id="angleGrid" class="angle-grid"></div>
+        </section>
+
+        <!-- 4. 解剖部位百科详情（骨骼 / 肌肉 / 内脏器官） -->
+        <section class="panel-card detail-card" id="detailCard">
+          <div class="panel-head">
+            <span class="eyebrow">解剖与器官百科</span>
+            <span id="heartRatePill" class="hr-pill">❤️ 72 BPM</span>
+          </div>
+          <div id="organQuickBar" class="organ-quick-bar"></div>
+          <div id="detailRegion" class="sub-hint" style="margin-bottom:6px;">点击 3D 骨骼、肌肉或器官查看详细科普</div>
+          <div id="detailContent" class="detail-body">
+            <p class="detail-placeholder">在左侧 3D 人体上点击任意骨骼、肌肉或内脏器官（也可点击上方器官快捷标签），即可查看其结构、生理功能与运动协同规律。</p>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+  <!-- 玩法与场景导览弹窗 -->
+  <div id="guideModal" class="guide-modal hidden" role="dialog" aria-modal="true" aria-label="实验室玩法指南">
+    <div class="guide-card">
+      <div class="guide-head">
+        <h3>🧬 30 秒玩转人体骨骼与肌肉实验室</h3>
+        <button id="btnCloseGuide" type="button" class="lab-close-btn" title="关闭">×</button>
+      </div>
+      <div class="guide-grid">
+        <div class="guide-item">
+          <strong>🏛️ 科学馆 / 展台大屏</strong>
+          <p>点击「⛶ 大屏」全屏展示；开启摄像头支持 5 种隔空手势（✋换层 / ✌️定格 / 🤏旋转 / ✊重置 / 👍语音）与动作计数。</p>
+        </div>
+        <div class="guide-item">
+          <strong>🎓 生物 / 体育教学</strong>
+          <p>切换 5 大透视图层、拉动「💥 拆解」观察内部结构、0.45x 慢放看杠杆与心肺搏动，随时「📸 截屏」保存高清教学图。</p>
+        </div>
+        <div class="guide-item">
+          <strong>🏋️ 健身发力解析</strong>
+          <p>红(向心)/蓝(离心)/金(等长)实时着色，调节哑铃重量或切换「🪐 2G 超重 / 🌙 月球 0.16G」观察关节负荷警报。</p>
+        </div>
+        <div class="guide-item">
+          <strong>🩺 急诊室 & 挑战赛</strong>
+          <p>点击「🩺 急诊室」根据病例在 3D 模型上找出受伤部位；或点「🎯 挑战赛」配合摄像头/动作完成体感闯关。</p>
+        </div>
+      </div>
+      <div class="guide-footer">
+        <button id="btnStartExplore" type="button" class="btn btn-primary">开始探索 →</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
